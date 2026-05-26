@@ -18,7 +18,7 @@ animals = {...
     'PatekPhillipe',...
     'Tissot'};
 animal_idx = 1;
-sess_idx = 5;
+sess_idx = 2;
 mouse = sprintf('%i_%s',animal_idx,animals{animal_idx});
 session_range = sprintf('%s%i','TM',sess_idx);
 sess=session_range;

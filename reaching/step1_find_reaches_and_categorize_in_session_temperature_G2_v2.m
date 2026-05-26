@@ -17,9 +17,9 @@ animals = {...
     'PatekPhillipe',...
     'Tissot'};
 animal_idx = 2;
-sess_idx = 2;
+%sess_idx = 1;
 mouse = sprintf('%i_%s',animal_idx,animals{animal_idx});
-session_range = sprintf('%s%i','TM',sess_idx);
+%session_range = sprintf('%s%i','TM',sess_idx);
 
 % Mouse paw preference
 % R -> righties | L-> Lefties
@@ -32,9 +32,9 @@ else
 end
 
 % Display and save
-show_plot = true;
-show_overview_reach_plot = true;
-save_fig_flag = true;
+show_plot = false;
+show_overview_reach_plot = false;
+save_fig_flag = false;
 
 % Mouse info to save
 mouse_info.group = group;
@@ -60,13 +60,13 @@ axeOpt = {'linewidth',1.5,'box','off','GridAlpha',0.05,'ticklength',[1,1]*.01};
 
 
 %% RUN LOOP OF SESSIONS - if many
-num_sessions = size(session_range,1);
+%num_sessions = size(session_range,1);
 
 disp('Reading csvs and finding poses...')
 
-%for s=1:num_sessions
-s = 1;
-sess = session_range(s,:);
+for s=1:10
+%s = 1;
+sess = sprintf('%s%i','TM',s);
 session_path = strcat(raw_folder,filesep,group,filesep,mouse,filesep,sess);
 disp(strcat('SESSION:',{' '}, sess))
 
@@ -87,7 +87,7 @@ load(strcat(folders.mat,filesep,'log_behavior.mat'));
 
 
 %% Load session raw data and organize per feature
-if  exist(strcat(char(folders.mat),filesep,'session_raw_data_paw',paw_pref,'.mat'),'file')~=2
+if  exist(strcat(char(folders.mat),filesep,'nsession_raw_data_paw',paw_pref,'.mat'),'file')~=2
 
     % video params
     video_path = fullfile(folders.raw.folder, folders.raw.name);
@@ -97,7 +97,8 @@ if  exist(strcat(char(folders.mat),filesep,'session_raw_data_paw',paw_pref,'.mat
 
     % Data information
     % DNN
-    resnet = 'DLC_resnet50_CheeseGroupFeb24shuffle1_5450000';
+    % resnet = 'DLC_resnet50_CheeseGroupFeb24shuffle1_5450000';
+    resnet = 'DLC_resnet50_CheeseGroupFeb24shuffle1_6450000';
 
     % Find csvs with tracking
     searchstr=strcat(resnet,'.csv');
@@ -589,7 +590,7 @@ med_watx = nanmedian(water_x(:));
 prec_close_water = 0.84;
 min_rise = 30;
 pkheight = floor(prec_close_water*med_watx);
-pkdist = 30;
+pkdist = 20;
 
 % Find peaks across session to find IRI (interreach interval)
 % --- PC1 calculation for Session ---
@@ -701,8 +702,15 @@ end
 % TRIAL LOOP
 disp('Finding reaches...')
 
-tt=103
-%for tt = start_trials:n_trials
+% range trials - weird exceptions, exclude
+if (animal_idx==1 && s==8)
+    range_trials = start_trials:n_trials-1;
+else
+    range_trials = start_trials:n_trials;
+end
+
+%tt=80
+for tt = range_trials
     %for tt = start_trials:behavior.nr_trials+1
     disp(strcat('trial ',num2str(tt)))
     real_tt=tt-1;
@@ -728,7 +736,11 @@ tt=103
         if timestamp_iti_start(tt) > frames_timestamps_tmp(1) && timestamp_iti_start(tt) < frames_timestamps_tmp(end)
             [~,iti_start_frame(tt)] = min(abs(frames_timestamps_tmp - timestamp_iti_start(tt)));
         end
-        timestamp_iti_end(tt) = behavior.inputs.read_log_all(behavior.logs.ITIs_start_ind(real_tt)+1,1);
+        if size(behavior.inputs.read_log_all,1) >= behavior.logs.ITIs_start_ind(real_tt)+1
+            timestamp_iti_end(tt) = behavior.inputs.read_log_all(behavior.logs.ITIs_start_ind(real_tt)+1,1);
+        else
+            timestamp_iti_end(tt) = nan;
+        end
         if timestamp_iti_end(tt) > frames_timestamps_tmp(1) && timestamp_iti_end(tt) < frames_timestamps_tmp(end)
             [~,iti_end_frame(tt)] = min(abs(frames_timestamps_tmp - timestamp_iti_end(tt)));
         end
@@ -883,8 +895,8 @@ tt=103
     if nreaches_trial == 0
         disp(strcat('no reaches in trial',num2str(tt)))
     else
-        %for r_ind = 1:nreaches_trial
-            r_ind=30
+        for r_ind = 1:nreaches_trial
+            %r_ind=1
             % reach max rame
             rr=xmax_frame(r_ind);
             nn_max_points_tt = siz(tt);
@@ -1658,8 +1670,8 @@ tt=103
             nonDomPaw_resting = cat(1,nonDomPaw_resting,is_nonDomPaw_resting);
 
         end % end of if there are reaches in trial
-    %end % end of reach loop
-%end % end trial loop
+    end % end of reach loop
+end % end trial loop
 
 
 %% SAVE VARIABLES
@@ -1842,7 +1854,7 @@ save(strcat(char(folders.mat),filesep,'session_reaching_data_paw','.mat'),...
 disp('Finished session!')
 
 
-%end % close session loop
+end % close session loop
 disp('All done!!!')
 
 

@@ -21,7 +21,7 @@ animals = {...
     'FredericConstant',...
     'PatekPhillipe',...
     'Tissot'};
-animal_idx = 5;
+animal_idx = 1;
 mouse = sprintf('%i_%s',animal_idx,animals{animal_idx});
          
 % SESSION
@@ -35,7 +35,7 @@ out_folder = fullfile('Z:\shared-paton\teremon\TeremonGo\analysed_data\out_files
 if ~exist(out_folder,"dir"), mkdir(out_folder); end
 
 %% Clean too early pulls
-threshold_ITI = 3;
+threshold_ITI = 0;
 
 % Figure properties
 axeOpt = {'linewidth',1.5,'box','off','GridAlpha',0.05,'ticklength',[1,1]*.01,'fontsize',10, 'TickDir','out'};

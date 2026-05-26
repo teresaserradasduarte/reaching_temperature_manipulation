@@ -32,6 +32,15 @@ function [reach_pks, reach_locs] = find_reaches_custom(pos, min_height, min_rise
     baseline_window = p.Results.baseline_window;
     baseline_margin = p.Results.baseline_margin;
 
+    
+    % --- NaN guard ---
+    nan_mask = isnan(pos);
+    if any(nan_mask)
+        % fill NaNs with interpolation so findpeaks works correctly
+        pos(nan_mask) = interp1(find(~nan_mask), pos(~nan_mask), ...
+            find(nan_mask), 'linear', 'extrap');
+    end
+
     % --- compute speed ---
     speed = [0; diff(pos(:))];
 
@@ -87,9 +96,17 @@ function [reach_pks, reach_locs] = find_reaches_custom(pos, min_height, min_rise
         % This rejects ripples on a sustained plateau:
         % a real reach must come from a baseline well below the peak
         % -----------------------------------------------------------------
+        % STEP 4 fix: handle case where baseline window hits start of signal
         baseline_start = max(1, loc - baseline_window);
-        baseline_val   = min(pos(baseline_start : max(1, loc - speed_window)));
-        came_from_below = (val - baseline_val) >= baseline_margin;
+        baseline_end   = max(1, loc - speed_window);
+
+        if baseline_end <= baseline_start
+            % window too close to start — use what we have
+            came_from_below = true;
+        else
+            baseline_val    = min(pos(baseline_start:baseline_end));
+            came_from_below = (val - baseline_val) >= baseline_margin;
+        end
 
         if ~came_from_below
             continue   % signal was already near peak level — plateau ripple

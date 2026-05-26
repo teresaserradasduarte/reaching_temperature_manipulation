@@ -14,8 +14,8 @@ animals = {...
     'FredericConstant',...
     'PatekPhillipe',...
     'Tissot'};
-animal_idx = 1;
-sess_idx = 5;
+animal_idx = 3;
+sess_idx = 1;
 mouse = sprintf('%i_%s',animal_idx,animals{animal_idx});
 sess = sprintf('%s%i','TM',sess_idx);
 save_flag = true;
@@ -2163,11 +2163,483 @@ end
 sgtitle('Reach Duration Distributions', 'FontWeight', 'bold', 'FontSize', 12);
 saveas(gcf, fullfile(new_folder_out, strcat('reach_duration_distribution')), 'png');
 
+%%
+%% ========================================================================
+% --- STEREOTYPY: DISTANCE TO BASELINE MEAN TRAJECTORY ---
+% =========================================================================
+% 1. Calculate the Base Mean Trajectories
+bg_base_idx = bg_masks{1} & reach_cat_mask;
+cb_base_idx = cb_masks{1} & reach_cat_mask;
+
+bg_mean_x = mean(pos_x(:, bg_base_idx), 2, 'omitnan');
+bg_mean_y = mean(pos_y(:, bg_base_idx), 2, 'omitnan');
+bg_mean_z = mean(pos_z(:, bg_base_idx), 2, 'omitnan');
+
+cb_mean_x = mean(pos_x(:, cb_base_idx), 2, 'omitnan');
+cb_mean_y = mean(pos_y(:, cb_base_idx), 2, 'omitnan');
+cb_mean_z = mean(pos_z(:, cb_base_idx), 2, 'omitnan');
+
+% 2. Setup Variables
+num_timepoints = size(pos_x, 1);
+num_reaches    = size(pos_x, 2);
+
+dist_spTm_bg = nan(1, num_reaches);
+dist_spTm_cb = nan(1, num_reaches);
+dist_sp_bg   = nan(1, num_reaches);
+dist_sp_cb   = nan(1, num_reaches);
+
+res_or   = 1:num_timepoints;
+res_high = 1:0.1:num_timepoints;
+
+% 3. Loop Reaches for Distance Calculations
+for r = 1:num_reaches
+    if ~reach_cat_mask(r), continue; end % Only process selected reaches
+    
+    % --- SPACE-TIME (Euclidean distance matched frame-by-frame) ---
+    d_spTm_bg = sqrt((pos_x(:, r) - bg_mean_x).^2 + (pos_y(:, r) - bg_mean_y).^2 + (pos_z(:, r) - bg_mean_z).^2);
+    d_spTm_cb = sqrt((pos_x(:, r) - cb_mean_x).^2 + (pos_y(:, r) - cb_mean_y).^2 + (pos_z(:, r) - cb_mean_z).^2);
+    
+    % Using mean instead of sum so variable reach durations don't skew the metric
+    dist_spTm_bg(r) = mean(d_spTm_bg, 'omitnan'); 
+    dist_spTm_cb(r) = mean(d_spTm_cb, 'omitnan');
+
+    % --- SPACE-ONLY (Closest point on interpolated reach to mean) ---
+    valid_pts = ~isnan(pos_x(:, r));
+    
+    if sum(valid_pts) > 3 % Spline requires at least a few points
+        hi_x = spline(res_or(valid_pts), pos_x(valid_pts, r), res_high);
+        hi_y = spline(res_or(valid_pts), pos_y(valid_pts, r), res_high);
+        hi_z = spline(res_or(valid_pts), pos_z(valid_pts, r), res_high);
+        
+        % BG Space-Only
+        min_dists_bg = nan(1, num_timepoints);
+        for pt = 1:num_timepoints
+            if isnan(bg_mean_x(pt)), continue; end
+            d_sp_bg = sqrt((hi_x - bg_mean_x(pt)).^2 + (hi_y - bg_mean_y(pt)).^2 + (hi_z - bg_mean_z(pt)).^2);
+            min_dists_bg(pt) = min(d_sp_bg);
+        end
+        dist_sp_bg(r) = mean(min_dists_bg, 'omitnan');
+        
+        % CB Space-Only
+        min_dists_cb = nan(1, num_timepoints);
+        for pt = 1:num_timepoints
+            if isnan(cb_mean_x(pt)), continue; end
+            d_sp_cb = sqrt((hi_x - cb_mean_x(pt)).^2 + (hi_y - cb_mean_y(pt)).^2 + (hi_z - cb_mean_z(pt)).^2);
+            min_dists_cb(pt) = min(d_sp_cb);
+        end
+        dist_sp_cb(r) = mean(min_dists_cb, 'omitnan');
+    end
+end
+
+% Package for looping
+stereotypy_data = {dist_spTm_bg, dist_spTm_cb; dist_sp_bg, dist_sp_cb};
+stereotypy_names = {'Space-Time Distance to Base Mean', 'Space-Only Distance to Base Mean'};
+
+
+%% ========================================================================
+% --- FIGURE: STEREOTYPY (SPACE-TIME) BOXPLOTS & CDF ---
+% =========================================================================
+figure('Position', [2000, 60, 700, 700], 'Color', 'w');
+
+plot_order = [2, 1, 3, 4]; % Warm, Base, Cool, Cold
+pad_ratio = 0.1;
+
+% ---> MANUAL LIMIT OVERRIDE <---
+use_manual_lims = true; % Set to true to use your own limits below
+manual_lims = [2, 10];   % Put your custom limits here if needed
+
+% Calculate SHARED limits (using percentiles to ignore extreme outliers!)
+v_bg = stereotypy_data{1, 1}(reach_cat_mask); v_bg = v_bg(~isnan(v_bg));
+v_cb = stereotypy_data{1, 2}(reach_cat_mask); v_cb = v_cb(~isnan(v_cb));
+all_v = [v_bg, v_cb];
+
+if use_manual_lims
+    shared_lim = manual_lims;
+elseif ~isempty(all_v)
+    min_val = prctile(all_v, 1); % 1st percentile
+    max_val = prctile(all_v, 99); % 99th percentile
+    v_range = max_val - min_val; if v_range == 0, v_range = 1; end
+    shared_lim = [max(0, min_val - (pad_ratio * v_range)), max_val + (pad_ratio * v_range)];
+else
+    shared_lim = [0, 1];
+end
+
+for col = 1:2
+    current_data  = stereotypy_data{1, col}; 
+    region_masks  = all_masks{col};
+    region_colors = all_colors{col};
+    
+    % ---------------------------------------------------------------------
+    % TOP ROW: BOXPLOTS & SCATTER
+    % ---------------------------------------------------------------------
+    subplot(2, 2, col); hold on;
+    
+    bp_data = nan(num_reaches, 4);
+    for plot_idx = 1:4
+        i = plot_order(plot_idx); 
+        combined_mask = region_masks{i} & reach_cat_mask;
+        y_data = current_data(combined_mask); 
+        y_data = y_data(~isnan(y_data));
+        if ~isempty(y_data)
+            bp_data(1:length(y_data), plot_idx) = y_data(:);
+        end
+    end
+    
+    reordered_labels = cond_names(plot_order);
+    boxplot(bp_data, 'Colors', [0.6 0.6 0.6], 'Symbol', '', ...
+        'Widths', 0.5, 'Labels', reordered_labels);
+    set(findobj(gca, 'Tag', 'Box'), 'LineWidth', 1.5);
+    
+    n_text = {};
+    for plot_idx = 1:4
+        i = plot_order(plot_idx);
+        combined_mask = region_masks{i} & reach_cat_mask;
+        y_data = current_data(combined_mask); 
+        y_data = y_data(~isnan(y_data));
+        
+        if ~isempty(y_data)
+            x_jittered = plot_idx + (rand(1, length(y_data)) - 0.5) * 0.3;
+            scatter(x_jittered, y_data, 35, region_colors{i}, 'filled', ...
+                'MarkerEdgeColor', 'w', 'LineWidth', 0.8);
+            n_text{end+1} = sprintf('%s: n = %d', cond_names{i}, length(y_data));
+        end
+    end
+    
+    ylabel('Mean Distance (mm/frame)'); 
+    title(sprintf('%s: %s', regions{col}, stereotypy_names{1}));
+    
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 10, 'box', 'off');
+    ylim(shared_lim);
+    
+    if ~isempty(n_text)
+        text(0.02, 0.98, n_text, 'Units', 'normalized', 'FontSize', 10, ...
+            'VerticalAlignment', 'top', 'HorizontalAlignment', 'left');
+    end
+    
+    % ---------------------------------------------------------------------
+    % BOTTOM ROW: CUMULATIVE DISTRIBUTION FUNCTION (CDF)
+    % ---------------------------------------------------------------------
+    subplot(2, 2, col + 2); hold on;
+    
+    for plot_idx = 1:4
+        i = plot_order(plot_idx); 
+        combined_mask = region_masks{i} & reach_cat_mask;
+        y_data = current_data(combined_mask); 
+        y_data = y_data(~isnan(y_data));
+        
+        if ~isempty(y_data)
+            [f, x] = ecdf(y_data);
+            plot(x, f, 'Color', region_colors{i}, 'LineWidth', 2.5, ...
+                'DisplayName', cond_names{i});
+        end
+    end
+    
+    xlabel('Mean Distance (mm/frame)');
+    ylabel('Cumulative Probability');
+    
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 10, 'box', 'off');
+    %grid on;
+    
+    xlim(shared_lim); 
+    ylim([0, 1.05]);  
+    
+    if col == 1
+        legend('Location', 'southeast', 'Box', 'off');
+    end
+end
+
+% ---> ADDED AN EMPTY LINE SO IT PUSHES AWAY FROM SUBPLOTS <---
+sgtitle({'Stereotypy: Space-Time Match', ''}, 'FontWeight', 'bold', 'FontSize', 12);
+saveas(gcf, fullfile(new_folder_out, strcat('stereotypy_space_time')), 'png');
+
+
+%% ========================================================================
+% --- FIGURE: STEREOTYPY (SPACE-ONLY) BOXPLOTS & CDF ---
+% =========================================================================
+figure('Position', [2700, 60, 700, 700], 'Color', 'w');
+
+% ---> MANUAL LIMIT OVERRIDE <---
+use_manual_lims = true; % Set to true to use your own limits below
+manual_lims = [0, 4];   % Put your custom limits here if needed
+
+% Calculate SHARED limits (using percentiles to ignore extreme outliers!)
+v_bg = stereotypy_data{2, 1}(reach_cat_mask); v_bg = v_bg(~isnan(v_bg));
+v_cb = stereotypy_data{2, 2}(reach_cat_mask); v_cb = v_cb(~isnan(v_cb));
+all_v = [v_bg, v_cb];
+
+if use_manual_lims
+    shared_lim = manual_lims;
+elseif ~isempty(all_v)
+    min_val = prctile(all_v, 1); % 1st percentile
+    max_val = prctile(all_v, 99); % 99th percentile
+    v_range = max_val - min_val; if v_range == 0, v_range = 1; end
+    shared_lim = [max(0, min_val - (pad_ratio * v_range)), max_val + (pad_ratio * v_range)];
+else
+    shared_lim = [0, 1];
+end
+
+for col = 1:2
+    current_data  = stereotypy_data{2, col}; 
+    region_masks  = all_masks{col};
+    region_colors = all_colors{col};
+    
+    % ---------------------------------------------------------------------
+    % TOP ROW: BOXPLOTS & SCATTER
+    % ---------------------------------------------------------------------
+    subplot(2, 2, col); hold on;
+    
+    bp_data = nan(num_reaches, 4);
+    for plot_idx = 1:4
+        i = plot_order(plot_idx); 
+        combined_mask = region_masks{i} & reach_cat_mask;
+        y_data = current_data(combined_mask); 
+        y_data = y_data(~isnan(y_data));
+        if ~isempty(y_data)
+            bp_data(1:length(y_data), plot_idx) = y_data(:);
+        end
+    end
+    
+    reordered_labels = cond_names(plot_order);
+    boxplot(bp_data, 'Colors', [0.6 0.6 0.6], 'Symbol', '', ...
+        'Widths', 0.5, 'Labels', reordered_labels);
+    set(findobj(gca, 'Tag', 'Box'), 'LineWidth', 1.5);
+    
+    n_text = {};
+    for plot_idx = 1:4
+        i = plot_order(plot_idx);
+        combined_mask = region_masks{i} & reach_cat_mask;
+        y_data = current_data(combined_mask); 
+        y_data = y_data(~isnan(y_data));
+        
+        if ~isempty(y_data)
+            x_jittered = plot_idx + (rand(1, length(y_data)) - 0.5) * 0.3;
+            scatter(x_jittered, y_data, 35, region_colors{i}, 'filled', ...
+                'MarkerEdgeColor', 'w', 'LineWidth', 0.8);
+            n_text{end+1} = sprintf('%s: n = %d', cond_names{i}, length(y_data));
+        end
+    end
+    
+    ylabel('Mean Distance (mm)'); 
+    title(sprintf('%s: %s', regions{col}, stereotypy_names{2}));
+    
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 10, 'box', 'off');
+    ylim(shared_lim);
+    
+    if ~isempty(n_text)
+        text(0.02, 0.98, n_text, 'Units', 'normalized', 'FontSize', 10, ...
+            'VerticalAlignment', 'top', 'HorizontalAlignment', 'left');
+    end
+    
+    % ---------------------------------------------------------------------
+    % BOTTOM ROW: CUMULATIVE DISTRIBUTION FUNCTION (CDF)
+    % ---------------------------------------------------------------------
+    subplot(2, 2, col + 2); hold on;
+    
+    for plot_idx = 1:4
+        i = plot_order(plot_idx); 
+        combined_mask = region_masks{i} & reach_cat_mask;
+        y_data = current_data(combined_mask); 
+        y_data = y_data(~isnan(y_data));
+        
+        if ~isempty(y_data)
+            [f, x] = ecdf(y_data);
+            plot(x, f, 'Color', region_colors{i}, 'LineWidth', 2.5, ...
+                'DisplayName', cond_names{i});
+        end
+    end
+    
+    xlabel('Mean Distance (mm)');
+    ylabel('Cumulative Probability');
+    
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 10, 'box', 'off');
+    %grid on;
+    
+    xlim(shared_lim); 
+    ylim([0, 1.05]);
+    
+    if col == 1
+        legend('Location', 'southeast', 'Box', 'off');
+    end
+end
+
+% ---> ADDED AN EMPTY LINE SO IT PUSHES AWAY FROM SUBPLOTS <---
+sgtitle({'Stereotypy: Space-Only Match (Shape)', ''}, 'FontWeight', 'bold', 'FontSize', 12);
+saveas(gcf, fullfile(new_folder_out, strcat('stereotypy_space_only')), 'png');
+
+%%
+
+%% ========================================================================
+% --- CALCULATE SIGNED ORTHOGONAL BIAS (TRAJECTORY-PCA PROJECTION) ---
+% =========================================================================
+% 1. Calculate the Base Mean Trajectories
+bg_base_idx = bg_masks{1} & reach_cat_mask;
+cb_base_idx = cb_masks{1} & reach_cat_mask;
+
+bg_mean_x = mean(pos_x(:, bg_base_idx), 2, 'omitnan');
+bg_mean_y = mean(pos_y(:, bg_base_idx), 2, 'omitnan');
+bg_mean_z = mean(pos_z(:, bg_base_idx), 2, 'omitnan');
+
+cb_mean_x = mean(pos_x(:, cb_base_idx), 2, 'omitnan');
+cb_mean_y = mean(pos_y(:, cb_base_idx), 2, 'omitnan');
+cb_mean_z = mean(pos_z(:, cb_base_idx), 2, 'omitnan');
+
+% 2. Run PCA on Baseline Means to define our "Path-Relative Axes"
+bg_base_mean_3d = [bg_mean_x, bg_mean_y, bg_mean_z];
+cb_base_mean_3d = [cb_mean_x, cb_mean_y, cb_mean_z];
+
+[coeff_bg, ~, ~, ~, ~] = pca(bg_base_mean_3d, 'Rows', 'complete');
+[coeff_cb, ~, ~, ~, ~] = pca(cb_base_mean_3d, 'Rows', 'complete');
+
+% 3. Preallocate Orthogonal Error arrays
+ortho_bias_pc2_bg = nan(1, num_reaches);
+ortho_bias_pc3_bg = nan(1, num_reaches);
+ortho_bias_pc2_cb = nan(1, num_reaches);
+ortho_bias_pc3_cb = nan(1, num_reaches);
+
+for r = 1:num_reaches
+    if ~reach_cat_mask(r), continue; end
+    
+    % --- BG Projection ---
+    delta_x_bg = pos_x(:, r) - bg_mean_x;
+    delta_y_bg = pos_y(:, r) - bg_mean_y;
+    delta_z_bg = pos_z(:, r) - bg_mean_z;
+    proj_err_bg = [delta_x_bg, delta_y_bg, delta_z_bg] * coeff_bg;
+    ortho_bias_pc2_bg(r) = mean(proj_err_bg(:, 2), 'omitnan'); % Primary Orthogonal (Left/Right)
+    ortho_bias_pc3_bg(r) = mean(proj_err_bg(:, 3), 'omitnan'); % Secondary Orthogonal (Up/Down)
+
+    % --- CB Projection ---
+    delta_x_cb = pos_x(:, r) - cb_mean_x;
+    delta_y_cb = pos_y(:, r) - cb_mean_y;
+    delta_z_cb = pos_z(:, r) - cb_mean_z;
+    proj_err_cb = [delta_x_cb, delta_y_cb, delta_z_cb] * coeff_cb;
+    ortho_bias_pc2_cb(r) = mean(proj_err_cb(:, 2), 'omitnan'); % Primary Orthogonal (Left/Right)
+    ortho_bias_pc3_cb(r) = mean(proj_err_cb(:, 3), 'omitnan'); % Secondary Orthogonal (Up/Down)
+end
+
+% Package for looping
+bias_data_pc2 = {ortho_bias_pc2_bg, ortho_bias_pc2_cb};
+bias_data_pc3 = {ortho_bias_pc3_bg, ortho_bias_pc3_cb};
+
+% Re-usable plotting configs
+plot_order = [2, 1, 3, 4]; % Warm, Base, Cool, Cold
+pad_ratio  = 0.1;
+regions    = {'BG', 'CB'};
+
+%% ========================================================================
+% --- FIGURE: ORTHOGONAL BIAS (PC2) BOXPLOTS & CDF ---
+% =========================================================================
+figure('Position', [2500, 50, 900, 900], 'Color', 'w');
+
+% Calculate SHARED limits (using percentiles to ignore extreme outliers)
+v_bg = bias_data_pc2{1}(reach_cat_mask); v_bg = v_bg(~isnan(v_bg));
+v_cb = bias_data_pc2{2}(reach_cat_mask); v_cb = v_cb(~isnan(v_cb));
+all_v = [v_bg, v_cb];
+
+if ~isempty(all_v)
+    min_val = prctile(all_v, 1);
+    max_val = prctile(all_v, 99);
+    v_range = max_val - min_val; if v_range == 0, v_range = 1; end
+    % Note: Unlike absolute distance, this is SIGNED, so we don't clamp at 0
+    shared_lim = [min_val - (pad_ratio * v_range), max_val + (pad_ratio * v_range)];
+else
+    shared_lim = [-5, 5];
+end
+
+for col = 1:2
+    current_data  = bias_data_pc2{col}; 
+    region_masks  = all_masks{col};
+    region_colors = all_colors{col};
+    
+    % ---------------------------------------------------------------------
+    % TOP ROW: BOXPLOTS & SCATTER
+    % ---------------------------------------------------------------------
+    subplot(2, 2, col); hold on;
+    
+    bp_data = nan(num_reaches, 4);
+    for plot_idx = 1:4
+        i = plot_order(plot_idx); 
+        combined_mask = region_masks{i} & reach_cat_mask;
+        y_data = current_data(combined_mask); 
+        y_data = y_data(~isnan(y_data));
+        if ~isempty(y_data)
+            bp_data(1:length(y_data), plot_idx) = y_data(:);
+        end
+    end
+    
+    reordered_labels = cond_names(plot_order);
+    boxplot(bp_data, 'Colors', [0.6 0.6 0.6], 'Symbol', '', ...
+        'Widths', 0.5, 'Labels', reordered_labels);
+    set(findobj(gca, 'Tag', 'Box'), 'LineWidth', 1.5);
+    
+    % ---> ZERO LINE FOR BIAS <---
+    yline(0, '--', 'Color', [0.5 0.5 0.5], 'LineWidth', 1.5, 'HandleVisibility', 'off');
+    
+    n_text = {};
+    for plot_idx = 1:4
+        i = plot_order(plot_idx);
+        combined_mask = region_masks{i} & reach_cat_mask;
+        y_data = current_data(combined_mask); 
+        y_data = y_data(~isnan(y_data));
+        
+        if ~isempty(y_data)
+            x_jittered = plot_idx + (rand(1, length(y_data)) - 0.5) * 0.3;
+            scatter(x_jittered, y_data, 35, region_colors{i}, 'filled', ...
+                'MarkerEdgeColor', 'w', 'LineWidth', 0.8);
+            n_text{end+1} = sprintf('%s: n = %d', cond_names{i}, length(y_data));
+        end
+    end
+    
+    ylabel('Deviation off path (mm)'); 
+    title(sprintf('%s: PC2 Bias', regions{col}));
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 10, 'box', 'off');
+    ylim(shared_lim);
+    
+    if ~isempty(n_text)
+        text(0.02, 0.98, n_text, 'Units', 'normalized', 'FontSize', 10, ...
+            'VerticalAlignment', 'top', 'HorizontalAlignment', 'left');
+    end
+    
+    % ---------------------------------------------------------------------
+    % BOTTOM ROW: CUMULATIVE DISTRIBUTION FUNCTION (CDF)
+    % ---------------------------------------------------------------------
+    subplot(2, 2, col + 2); hold on;
+    
+    % ---> ZERO LINE FOR BIAS <---
+    xline(0, '--', 'Color', [0.5 0.5 0.5], 'LineWidth', 1.5, 'HandleVisibility', 'off');
+    
+    for plot_idx = 1:4
+        i = plot_order(plot_idx); 
+        combined_mask = region_masks{i} & reach_cat_mask;
+        y_data = current_data(combined_mask); 
+        y_data = y_data(~isnan(y_data));
+        
+        if ~isempty(y_data)
+            [f, x] = ecdf(y_data);
+            plot(x, f, 'Color', region_colors{i}, 'LineWidth', 2.5, ...
+                'DisplayName', cond_names{i});
+        end
+    end
+    
+    xlabel('Deviation off path (mm)');
+    ylabel('Cumulative Probability');
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 10, 'box', 'off');
+    grid on;
+    
+    xlim(shared_lim); 
+    ylim([0, 1.05]);
+    
+    if col == 1
+        legend('Location', 'southeast', 'Box', 'off');
+    end
+end
+
+sgtitle({'Orthogonal Bias (PC2)', 'Deviating along the Primary Orthogonal Axis'}, 'FontWeight', 'bold', 'FontSize', 14);
+saveas(gcf, fullfile(new_folder_out, strcat('orthogonal_bias_pc2')), 'png');
 
 
 %% Save
 pos_xyz = cat(3,pos_x,pos_y,pos_z);
-spd_xyz = cat(3,pos_x,pos_y,pos_z);
+spd_xyz = cat(3, spd_x, spd_y, spd_z);
 fig.cond_names = cond_names;
 fig.bg_colors = bg_colors;
 fig.cb_colors = cb_colors;
