@@ -134,7 +134,7 @@ end
 %% Filter Tables
 close all
 
-mouse_id = 3; 
+mouse_id = 2; 
 sesses = 1:10;
 
 if length(mouse_id)==1
