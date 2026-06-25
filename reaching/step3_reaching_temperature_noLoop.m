@@ -14,10 +14,12 @@ animals = {...
     'FredericConstant',...
     'PatekPhillipe',...
     'Tissot'};
-animal_idx = 3;
-sess_idx = 1;
+animal_idx = 1;
 mouse = sprintf('%i_%s',animal_idx,animals{animal_idx});
-sess = sprintf('%s%i','TM',sess_idx);
+
+sess_idx = 1;
+sess_type = 'TMBB';
+sess = sprintf('%s%i',sess_type,sess_idx);
 save_flag = true;
 
 % Normalize reaches position

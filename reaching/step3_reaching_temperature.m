@@ -5,6 +5,14 @@ clear; close all; clc
 raw_folder = 'Z:\shared-paton\teremon\behavior_data';
 mat_folder = 'Z:\shared-paton\teremon\TeremonGo\analysed_data\var_files';
 out_folder = 'Z:\shared-paton\teremon\TeremonGo\analysed_data\out_files';
+% 
+% group = '20260201_CheeseGroup';
+% animals = {...
+%     'Feta',...
+%     'Brie',...
+%     'Manchego',...
+%     'Gruyere',...
+%     'Flamengo'};
 
 group = '20260404_WatchesGroup';
 animals = {...
@@ -19,6 +27,7 @@ animals = {...
 % mouse = sprintf('%i_%s',animal_idx,animals{animal_idx});
 % sess = sprintf('%s%i','TM',sess_idx);
 save_flag = true;
+sess_type = 'TMBB';
 
 % Normalize reaches position
 % 1 - origin is position of water
@@ -38,13 +47,13 @@ end
 save_mat_name = strcat('temperature_analysis_',save_name,'.mat');
 
 
-for mou = 1:6
-    for se=1:5
+for mou = 2
+    for se=1:7
 
         animal_idx = mou;
         sess_idx = se;
         mouse = sprintf('%i_%s',animal_idx,animals{animal_idx});
-        sess = sprintf('%s%i','TM',sess_idx);
+        sess = sprintf('%s%i',sess_type,sess_idx);
 
         %% Load data of single session
         data_path = strcat(mat_folder,filesep,group,filesep,mouse,filesep,sess,filesep,'session_reaching_data_paw.mat');
@@ -2176,7 +2185,7 @@ for mou = 1:6
 
             %% Save
             pos_xyz = cat(3,pos_x,pos_y,pos_z);
-            spd_xyz = cat(3,pos_x,pos_y,pos_z);
+            spd_xyz = cat(3,spd_x,spd_y,spd_z);
             fig.cond_names = cond_names;
             fig.bg_colors = bg_colors;
             fig.cb_colors = cb_colors;

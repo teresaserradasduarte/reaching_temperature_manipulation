@@ -16,9 +16,10 @@ animals = {...
     'FredericConstant',...
     'PatekPhillipe',...
     'Tissot'};
-animal_idx = 2;
+animal_idx = 1;
 %sess_idx = 1;
 mouse = sprintf('%i_%s',animal_idx,animals{animal_idx});
+sess_type = 'TMBB';
 %session_range = sprintf('%s%i','TM',sess_idx);
 
 % Mouse paw preference
@@ -64,9 +65,9 @@ axeOpt = {'linewidth',1.5,'box','off','GridAlpha',0.05,'ticklength',[1,1]*.01};
 
 disp('Reading csvs and finding poses...')
 
-for s=1:10
+for s=1:3
 %s = 1;
-sess = sprintf('%s%i','TM',s);
+sess = sprintf('%s%i',sess_type,s);
 session_path = strcat(raw_folder,filesep,group,filesep,mouse,filesep,sess);
 disp(strcat('SESSION:',{' '}, sess))
 

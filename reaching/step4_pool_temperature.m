@@ -27,7 +27,8 @@ if ~exist(out_folder, "dir"), mkdir(out_folder); end
 if ~exist(mat_save, "dir"), mkdir(mat_save); end
 
 n_mice = length(animals);
-n_sess = 5;
+n_sess = 10;
+sess_type = 'TM';
 
 norm_type = 3;
 if norm_type==1
@@ -52,7 +53,7 @@ for m = 1:n_mice
     mouse_this = sprintf('%i_%s', m, animals{m});
 
     for s = 1:n_sess
-        session_this = sprintf('TM%i', s);
+        session_this = sprintf('%s%i',sess_type, s);
         data_reach_pth = fullfile(mat_folder, mouse_this, session_this, strcat('temperature_analysis_',norm_name,'.mat'));
 
         if exist(data_reach_pth, 'file')
@@ -89,6 +90,7 @@ for m = 1:n_mice
             cat_reaches   = cat_reach(:);
             suc_reaches   = suc_reach(:);
             hit_reaches   = hit_reach(:);
+            trial_reaches = trial_reach(:);
             
             % Safe extraction for dur_reaches (in case it's missing)
             if exist('dur_reaches', 'var')
@@ -134,11 +136,16 @@ for m = 1:n_mice
             end
 
             % --- 3. Construct Session Table and Append ---
-            T_sess = table(mouse, session, region, temp, ...
-                tortuos, cat_reaches, suc_reaches, hit_reaches, dur_reaches, ...
+            T_sess_tmp = table(mouse, session, region, temp, ...
+                tortuos, cat_reaches, suc_reaches, hit_reaches, ...
+                dur_reaches, trial_reaches, ...
                 eucDist, velocityDist, distTrav, totalSpd, ...
                 posX, posY, posZ, spdX, spdY, spdZ, ...
                 a_posX, a_spdX, a_posY, a_spdY, a_posZ, a_spdZ, a_distTrav, a_totalSpd); 
+
+            % Remove non-porpuseful reaches
+            idx_keep_sess = ismember(T_sess_tmp.hit_reaches, ~isnan(hit_reaches));
+            T_sess = T_sess_tmp(idx_keep_sess,:);
 
             master_table = [master_table; T_sess];
         end
@@ -149,7 +156,7 @@ end
 t_reach_aligned = master_t_aligned; 
 
 % Save
-save(fullfile(mat_save,['polled_reaching_temp_',norm_name,'.mat']),'master_table', 't_reach', 't_reach_aligned', 'bg_colors', 'cb_colors')
+%save(fullfile(mat_save,['polled_reaching_temp_',norm_name,'.mat']),'master_table', 't_reach', 't_reach_aligned', 'bg_colors', 'cb_colors')
 
 %% ========================================================================
 % --- 3. USER SELECTION: FILTER THE TABLE ---
@@ -157,7 +164,7 @@ save(fullfile(mat_save,['polled_reaching_temp_',norm_name,'.mat']),'master_table
 close all
 
 % Mouse
-mouse_id = 6;
+mouse_id = 1;
 if length(mouse_id)==1
 mouse_name = animals{mouse_id};
 else
@@ -166,14 +173,13 @@ end
 
 % Sessions, reach slection
 sesses = 1:5;
+s_name_short = 'S';
 cats = 1;
 %cats = [1,2];
-porposeful_cond = ~isnan(hit_reaches);
 
 % Define your rules simply:
 idx_keep = ismember(master_table.mouse, mouse_id) & ... % Which mice?
     ismember(master_table.session, sesses) & ... % Which sessions?
-    ismember(master_table.hit_reaches, porposeful_cond) & ... % porpuseful?
     ismember(master_table.cat_reaches, cats);               % Which categories? (e.g. 1, or [1,2])
 
 % Create your filtered working table
@@ -200,13 +206,13 @@ if length(sesses) == 1
     sess_str = sprintf('session %d', sesses);
 elseif isequal(diff(sesses), ones(1, length(sesses)-1)) % If they are consecutive (e.g., 1:4)
     sess_str = sprintf('sessions %d-%d', min(sesses), max(sesses));
-    sess_str_s = sprintf('S%d-%d', min(sesses), max(sesses));
+    sess_str_s = sprintf('%s%d-%d',s_name_short, min(sesses), max(sesses));
 else % If they are jumping around (e.g., [1, 3, 5])
     sess_str = sprintf('sessions %s', strjoin(string(sesses), ','));
 end
 
 % Create folder
-mouse_out_folder = fullfile(out_folder, [mouse_name,'_',sess_str_s]);
+mouse_out_folder = fullfile(out_folder,mouse_name, [mouse_name,sess_str_s]);
 if ~exist(mouse_out_folder, "dir")
     mkdir(mouse_out_folder); 
 end
@@ -431,8 +437,8 @@ axeOpt = fig.axeOpt;
 plot_vars = {'eucDist', 'velocityDist'};
 y_labels  = {'Euclidean Dist (mm)', 'Velocity (mm/bin)'};
 regions   = ["BG", "CB"];
-start_time = -.35;
-stop_time = 0.1;
+start_time = -.3;
+stop_time = 0.25;
 interst_win = t_reach>start_time & t_reach<stop_time;
 for row = 1:2
     for col = 1:2
@@ -577,7 +583,6 @@ sgtitle(custom_title, 'FontSize', 12);
 saveas(gcf,fullfile(mouse_out_folder,strcat('DistSpeed',tmp_cat)),'png');
 
 
-%%
 %% ========================================================================
 % --- PLOT: VELOCITY DISTANCE (TOP) & TOTAL SPEED (BOTTOM) ---
 % =========================================================================
@@ -587,8 +592,6 @@ plot_vars  = {'velocityDist', 'totalSpd'};
 y_labels   = {'Velocity (mm/bin)', 'Total 3D Speed (mm/s)'};
 row_titles = {'Velocity towards water', 'Total speed'}; % <--- NEW: Custom titles per row
 regions    = ["BG", "CB"];
-start_time = -.3;
-stop_time = 0.1;
 interst_win = t_reach > start_time & t_reach < stop_time;
 
 for row = 1:2
@@ -680,7 +683,7 @@ saveas(gcf,fullfile(mouse_out_folder,strcat('velocity_and_speed',tmp_cat)),'png'
 figure('Position', [2500, 50, 900, 600], 'Color', 'w');
 
 % Plot configurations
-custom_lims   = [0.03, 0.3]; % Shared limits for Boxplot Y-axis and KDE X-axis
+custom_lims_dur   = [0.03, 0.4]; % Shared limits for Boxplot Y-axis and KDE X-axis
 plot_order    = [2, 1, 3, 4];  % Warm, Base, Cool, Cold
 kde_bandwidth = 0.02;
 regions       = ["BG", "CB"];
@@ -736,7 +739,7 @@ for col = 1:2
     title(sprintf('%s: Reach Duration', target_region), 'Interpreter', 'none');
     set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 10, 'box', 'off');
     
-    ylim(custom_lims);
+    ylim(custom_lims_dur);
     
     if ~isempty(n_text)
         text(0.02, 0.98, n_text, 'Units', 'normalized', 'FontSize', 10, ...
@@ -782,7 +785,7 @@ for col = 1:2
     ylabel('Probability Density'); 
     set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 10, 'box', 'off');
     
-    xlim(custom_lims);
+    xlim(custom_lims_dur);
     ylim_vals = ylim;
     ylim([0, ylim_vals(2) * 1.1]); % 10% breathing room on top
     
@@ -798,7 +801,7 @@ sgtitle({custom_title, ''}, 'FontSize', 12, 'Interpreter', 'none');
 saveas(gcf, fullfile(mouse_out_folder, strcat('reach_duration_combined', tmp_cat)), 'png');
 
 
-%%
+
 %% ========================================================================
 % --- PLOT: 3D REACH TRAJECTORIES & PROJECTIONS (TABLE LOGIC) ---
 % =========================================================================
@@ -931,128 +934,131 @@ saveas(gcf,fullfile(mouse_out_folder,strcat('3d_trajectories','_',tmp_cat)),'png
 % =========================================================================
 % --- 3d plots ---
 % =========================================================================
-regions = ["BG", "CB"];
-g_min_x = inf; g_max_x = -inf;
-g_min_y = inf; g_max_y = -inf;
-g_min_z = inf; g_max_z = -inf;
+plot_3d_falg = false;
+if plot_3d_falg
+    regions = ["BG", "CB"];
+    g_min_x = inf; g_max_x = -inf;
+    g_min_y = inf; g_max_y = -inf;
+    g_min_z = inf; g_max_z = -inf;
 
-for col = 1:2
-    target_region = regions(col);
-    for i = 1:4
-        target_temp = cond_names_str(i);
-        
-        if target_temp == "Base"
-            idx = (T_filt.temp == target_temp); 
+    for col = 1:2
+        target_region = regions(col);
+        for i = 1:4
+            target_temp = cond_names_str(i);
+
+            if target_temp == "Base"
+                idx = (T_filt.temp == target_temp);
+            else
+                idx = (T_filt.region == target_region) & (T_filt.temp == target_temp);
+            end
+
+            if any(idx)
+                m_x = mean(T_filt.posX(idx, :), 1, 'omitnan');
+                m_y = mean(T_filt.posY(idx, :), 1, 'omitnan');
+                m_z = mean(T_filt.posZ(idx, :), 1, 'omitnan');
+
+                g_min_x = min(g_min_x, min(m_x)); g_max_x = max(g_max_x, max(m_x));
+                g_min_y = min(g_min_y, min(m_y)); g_max_y = max(g_max_y, max(m_y));
+                g_min_z = min(g_min_z, min(m_z)); g_max_z = max(g_max_z, max(m_z));
+            end
+        end
+    end
+
+    % Add 10% padding so trajectories don't touch the edges
+    pad = 0.1;
+    rx = g_max_x - g_min_x; if rx == 0, rx = 1; end
+    ry = g_max_y - g_min_y; if ry == 0, ry = 1; end
+    rz = g_max_z - g_min_z; if rz == 0, rz = 1; end
+
+    shared_xlim = [g_min_x - pad*rx, g_max_x + pad*rx];
+    shared_ylim = [g_min_y - pad*ry, g_max_y + pad*ry];
+    shared_zlim = [g_min_z - pad*rz, g_max_z + pad*rz];
+
+    % =========================================================================
+    % --- PLOT: 3D REACH TRAJECTORIES (ROTATING, SEPARATE FIGURES) ---
+    % =========================================================================
+
+    % Styling Variables
+    mean_r_lw = 3;
+    fps = 0.1;
+
+    for col = 1:2
+        % Set up region-specific variables
+        target_region = regions(col);
+        if col == 1
+            region_colors = bg_colors;
+            region_name   = 'BG';
         else
-            idx = (T_filt.region == target_region) & (T_filt.temp == target_temp);
+            region_colors = cb_colors;
+            region_name   = 'CB';
         end
-        
-        if any(idx)
-            m_x = mean(T_filt.posX(idx, :), 1, 'omitnan');
-            m_y = mean(T_filt.posY(idx, :), 1, 'omitnan');
-            m_z = mean(T_filt.posZ(idx, :), 1, 'omitnan');
-            
-            g_min_x = min(g_min_x, min(m_x)); g_max_x = max(g_max_x, max(m_x));
-            g_min_y = min(g_min_y, min(m_y)); g_max_y = max(g_max_y, max(m_y));
-            g_min_z = min(g_min_z, min(m_z)); g_max_z = max(g_max_z, max(m_z));
+
+        % Create a perfectly square figure for a single 3D plot
+        figure('Position', [2550, 188, 600, 600], 'Color', 'w'); hold on;
+
+        % ---------------------------------------------------------------------
+        % STEP 1: Plot the Main 3D Means (No SEM)
+        % ---------------------------------------------------------------------
+        for i = 1:4
+            target_temp = cond_names_str(i);
+
+            % Filter rows (with Shared Baseline fix)
+            if target_temp == "Base"
+                idx = (T_filt.temp == target_temp);
+            else
+                idx = (T_filt.region == target_region) & (T_filt.temp == target_temp);
+            end
+
+            if any(idx)
+                % Extract means
+                m_x = mean(T_filt.posX(idx, :), 1, 'omitnan');
+                m_y = mean(T_filt.posY(idx, :), 1, 'omitnan');
+                m_z = mean(T_filt.posZ(idx, :), 1, 'omitnan');
+
+                % Plot solid mean trajectory only
+                plot3(m_x, m_y, m_z, 'Color', region_colors{i}, 'LineWidth', mean_r_lw);
+            end
         end
+
+        % ---------------------------------------------------------------------
+        % STEP 2: Format View & Apply Shared Limits
+        % ---------------------------------------------------------------------
+        view(3); % Standard starting 3D view
+
+        % Apply the exact same global limits to both regions
+        xlim(shared_xlim);
+        ylim(shared_ylim);
+        zlim(shared_zlim);
+
+        % Ensure data aspect ratio is 1:1:1 (so X, Y, and Z units are physically equal)
+        daspect([1 1 1]);
+
+        set(gca, 'plotboxaspectratio', [1,1,1], 'ticklength', [1,1]*.025, ...
+            'linewidth', 1.5, 'fontsize', 12, 'tickdir', 'out', 'box', 'off');
+
+        xlabel('x (mm)'); ylabel('y (mm)'); zlabel('z (mm)');
+        grid off; % Turned off grid for cleaner rotation
+
+        if exist('axeOpt', 'var'), set(gca, axeOpt{:}); end
+
+        % Bring figure to front before rotating
+        shg;
+
+        % ---------------------------------------------------------------------
+        % STEP 3: Execute Rotation & Save
+        % ---------------------------------------------------------------------
+        % Create a descriptive filename using all identity variables
+        clean_filename = sprintf('rotating_3D_%s_%s_%s_%s_%s', ...
+            region_name, mouse_name, reach_str, sess_str, tmp_cat);
+
+        % Remove any potential spaces or weird characters from the filename
+        clean_filename = strrep(clean_filename, ' ', '_');
+
+        save_path = fullfile(mouse_out_folder, clean_filename);
+
+        % Call your custom rotation script
+        rotate_and_save_3Dplot(fps, save_path);
     end
-end
-
-% Add 10% padding so trajectories don't touch the edges
-pad = 0.1;
-rx = g_max_x - g_min_x; if rx == 0, rx = 1; end
-ry = g_max_y - g_min_y; if ry == 0, ry = 1; end
-rz = g_max_z - g_min_z; if rz == 0, rz = 1; end
-
-shared_xlim = [g_min_x - pad*rx, g_max_x + pad*rx];
-shared_ylim = [g_min_y - pad*ry, g_max_y + pad*ry];
-shared_zlim = [g_min_z - pad*rz, g_max_z + pad*rz];
-
-% =========================================================================
-% --- PLOT: 3D REACH TRAJECTORIES (ROTATING, SEPARATE FIGURES) ---
-% =========================================================================
-
-% Styling Variables
-mean_r_lw = 3;            
-fps = 0.1;
-
-for col = 1:2
-    % Set up region-specific variables
-    target_region = regions(col);
-    if col == 1
-        region_colors = bg_colors;
-        region_name   = 'BG';
-    else
-        region_colors = cb_colors;
-        region_name   = 'CB';
-    end
-    
-    % Create a perfectly square figure for a single 3D plot
-    figure('Position', [2550, 188, 600, 600], 'Color', 'w'); hold on;
-    
-    % ---------------------------------------------------------------------
-    % STEP 1: Plot the Main 3D Means (No SEM)
-    % ---------------------------------------------------------------------
-    for i = 1:4
-        target_temp = cond_names_str(i);
-        
-        % Filter rows (with Shared Baseline fix)
-        if target_temp == "Base"
-            idx = (T_filt.temp == target_temp); 
-        else
-            idx = (T_filt.region == target_region) & (T_filt.temp == target_temp);
-        end
-        
-        if any(idx)
-            % Extract means
-            m_x = mean(T_filt.posX(idx, :), 1, 'omitnan');
-            m_y = mean(T_filt.posY(idx, :), 1, 'omitnan');
-            m_z = mean(T_filt.posZ(idx, :), 1, 'omitnan');
-            
-            % Plot solid mean trajectory only
-            plot3(m_x, m_y, m_z, 'Color', region_colors{i}, 'LineWidth', mean_r_lw);
-        end
-    end
-    
-    % ---------------------------------------------------------------------
-    % STEP 2: Format View & Apply Shared Limits
-    % ---------------------------------------------------------------------
-    view(3); % Standard starting 3D view
-    
-    % Apply the exact same global limits to both regions
-    xlim(shared_xlim);
-    ylim(shared_ylim);
-    zlim(shared_zlim);
-    
-    % Ensure data aspect ratio is 1:1:1 (so X, Y, and Z units are physically equal)
-    daspect([1 1 1]); 
-    
-    set(gca, 'plotboxaspectratio', [1,1,1], 'ticklength', [1,1]*.025, ...
-        'linewidth', 1.5, 'fontsize', 12, 'tickdir', 'out', 'box', 'off');
-    
-    xlabel('x (mm)'); ylabel('y (mm)'); zlabel('z (mm)');
-    grid off; % Turned off grid for cleaner rotation
-    
-    if exist('axeOpt', 'var'), set(gca, axeOpt{:}); end
-    
-    % Bring figure to front before rotating
-    shg;
-    
-    % ---------------------------------------------------------------------
-    % STEP 3: Execute Rotation & Save
-    % ---------------------------------------------------------------------
-    % Create a descriptive filename using all identity variables
-    clean_filename = sprintf('rotating_3D_%s_%s_%s_%s_%s', ...
-        region_name, mouse_name, reach_str, sess_str, tmp_cat);
-        
-    % Remove any potential spaces or weird characters from the filename
-    clean_filename = strrep(clean_filename, ' ', '_');
-        
-    save_path = fullfile(out_folder, clean_filename);
-    
-    % Call your custom rotation script
-    rotate_and_save_3Dplot(fps, save_path);
 end
 
 %%
@@ -1237,6 +1243,7 @@ pc2_flat = data_centered * coeff(:, 2);
 
 % Reshape perfectly back into [Time x Reaches]
 pc1_map = reshape(pc1_flat, size(X));
+
 pc2_map = reshape(pc2_flat, size(X));
 
 
@@ -1611,13 +1618,12 @@ sgtitle(custom_title, 'FontSize', 12);
 saveas(gcf,fullfile(mouse_out_folder,strcat('tortuosity',tmp_cat)),'png');
 
 
-%%
+
 %% ========================================================================
 % --- 1. SETUP SPECIFIC TABLE FOR LIFTED RATIO (Cats 1 & 2) ---
 % =========================================================================
 idx_keep = ismember(master_table.mouse, mouse_id) & ... 
     ismember(master_table.session, sesses) & ... 
-    ismember(master_table.hit_reaches, porposeful_cond) & ... 
     ismember(master_table.cat_reaches, [1, 2]);               
 T_filt2 = master_table(idx_keep, :);
 
@@ -1793,235 +1799,8 @@ sgtitle({sprintf('Performance & Lifted Ratio | %s | %s', mouse_name, sess_str), 
 
 saveas(gcf, fullfile(mouse_out_folder, strcat('performance_and_ratio', tmp_cat)), 'png');
 
-%% ========================================================================
-% --- SUMMARY FIGURE: 3x4 GRID (BG Left, CB Right) ---
-% =========================================================================
-% Layout:
-% Row 1: PC1 vs PC2 | PC2 Bias (BG) || PC1 vs PC2 | PC2 Bias (CB)
-% Row 2: Total Speed | Duration (BG) || Total Speed | Duration (CB)
-% Row 3: Hit Rate | Ratio Lifted (BG) || Hit Rate | Ratio Lifted (CB)
-
-% -------------------------------------------------------------------------
-% 1. PRE-CALCULATIONS & DATA RESTORATION
-% -------------------------------------------------------------------------
-% A. RESTORE T_FILT (Undo the overwrite from the Ratio section!)
-idx_keep_orig = ismember(master_table.mouse, mouse_id) & ...
-    ismember(master_table.session, sesses) & ...
-    ismember(master_table.hit_reaches, porposeful_cond) & ...
-    ismember(master_table.cat_reaches, cats); % Uses original 'cats' variable
-T_filt = master_table(idx_keep_orig, :);
-
-% B. Re-attach Orthogonal Bias (Restoring T_filt drops the appended column)
-ortho_bias_pc2 = nan(height(T_filt), 1);
-regions = ["BG", "CB"];
-for col = 1:2
-    target_region = regions(col);
-    idx_base = (T_filt.temp == "Base");
-    b_x = mean(T_filt.posX(idx_base, :), 1, 'omitnan')';
-    b_y = mean(T_filt.posY(idx_base, :), 1, 'omitnan')';
-    b_z = mean(T_filt.posZ(idx_base, :), 1, 'omitnan')';
-    
-    [coeff_base, ~, ~, ~, ~] = pca([b_x, b_y, b_z], 'Rows', 'complete');
-    
-    idx_region = (T_filt.region == target_region) | (T_filt.temp == "Base");
-    reach_indices = find(idx_region);
-    for r_idx = 1:length(reach_indices)
-        r = reach_indices(r_idx);
-        delta = [T_filt.posX(r, :)' - b_x, T_filt.posY(r, :)' - b_y, T_filt.posZ(r, :)' - b_z];
-        proj_err = delta * coeff_base;
-        ortho_bias_pc2(r) = mean(proj_err(:, 2), 'omitnan');
-    end
-end
-T_filt.ortho_bias_pc2 = ortho_bias_pc2;
-
-% C. Create specific table for Lifted Ratio (needs Cats 1 and 2)
-idx_ratio = ismember(master_table.mouse, mouse_id) & ...
-            ismember(master_table.session, sesses) & ...
-            ismember(master_table.hit_reaches, porposeful_cond) & ...
-            ismember(master_table.cat_reaches, [1,2]);
-T_filt_ratio = master_table(idx_ratio, :);
-unique_sess_ratio = unique(T_filt_ratio(:, {'mouse', 'session'}));
-n_sess_ratio = height(unique_sess_ratio);
-
-% D. Shared Limits and Trackers
-all_v_bias = T_filt.ortho_bias_pc2(~isnan(T_filt.ortho_bias_pc2));
-if ~isempty(all_v_bias)
-    min_b = prctile(all_v_bias, 1); max_b = prctile(all_v_bias, 99);
-    r_b = max_b - min_b; if r_b == 0, r_b = 1; end
-    shared_lim_bias = [min_b - (0.1 * r_b), max_b + (0.1 * r_b)];
-else
-    shared_lim_bias = [-5, 5];
-end
-
-global_min_pc1 = inf; global_max_pc1 = -inf;
-global_min_pc2 = inf; global_max_pc2 = -inf;
-
-start_time = -.35; stop_time = 0.15;
-interst_win = t_reach >= start_time & t_reach <= stop_time;
-ext_frame = find(t_reach >= 0, 1);
-if isempty(ext_frame), ext_frame = floor(length(t_reach)/2); end
-
-% -------------------------------------------------------------------------
-% 2. DRAW FIGURE
-% -------------------------------------------------------------------------
-figure('Position', [2000, 50, 1600, 1000], 'Color', 'w');
-plot_order = [2, 1, 3, 4]; % Warm, Base, Cool, Cold
-ax_pca = gobjects(1, 2); 
-
-for col_reg = 1:2
-    target_region = regions(col_reg);
-    offset = (col_reg - 1) * 2; % BG uses columns 1,2; CB uses columns 3,4
-    if col_reg == 1, c_map = bg_colors; else, c_map = cb_colors; end
-    
-    % =====================================================================
-    % ROW 1, COL 1: PC1 vs PC2
-    % =====================================================================
-    ax_pca(col_reg) = subplot(3, 4, 1 + offset); hold on;
-    n_text_pca = {};
-    for p_idx = 1:4
-        i = plot_order(p_idx); t_temp = cond_names_str(i);
-        if t_temp == "Base", idx = (T_filt.temp == t_temp); else, idx = (T_filt.region == target_region) & (T_filt.temp == t_temp); end
-        if any(idx)
-            m_pc1 = mean(pc1_map(:, idx), 2, 'omitnan');
-            m_pc2 = mean(pc2_map(:, idx), 2, 'omitnan');
-            sem_pc2 = std(pc2_map(:, idx), 0, 2, 'omitnan') ./ sqrt(sum(~isnan(pc2_map(:, idx)), 2));
-            
-            val = ~isnan(m_pc1) & ~isnan(m_pc2) & ~isnan(sem_pc2);
-            v_1 = m_pc1(val); v_2 = m_pc2(val); v_s = sem_pc2(val);
-            
-            if ~isempty(v_1)
-                patch([v_1; flipud(v_1)], [v_2 + v_s; flipud(v_2 - v_s)], c_map{i}, 'FaceAlpha', 0.2, 'EdgeColor', 'none', 'HandleVisibility', 'off');
-                plot(v_1, v_2, 'Color', c_map{i}, 'LineWidth', 2.5, 'DisplayName', char(t_temp));
-                if length(m_pc1) >= ext_frame && val(ext_frame)
-                    plot(m_pc1(ext_frame), m_pc2(ext_frame), 'o', 'MarkerSize', 8, 'MarkerEdgeColor', 'k', 'MarkerFaceColor', c_map{i}, 'HandleVisibility', 'off');
-                end
-                global_min_pc1 = min(global_min_pc1, min(v_1)); global_max_pc1 = max(global_max_pc1, max(v_1));
-                global_min_pc2 = min(global_min_pc2, min(v_2)); global_max_pc2 = max(global_max_pc2, max(v_2));
-            end
-            n_text_pca{end+1} = sprintf('%s: n=%d', t_temp, sum(idx));
-        end
-    end
-    title(sprintf('%s: PC1 vs PC2', target_region));
-    xlabel(sprintf('PC1 (%.1f%%)', explained(1))); ylabel(sprintf('PC2 (%.1f%%)', explained(2)));
-    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off');
-    text(0.02, 0.02, n_text_pca, 'Units', 'normalized', 'FontSize', 9, 'VerticalAlignment', 'bottom');
-
-    % =====================================================================
-    % ROW 1, COL 2: PC2 Bias (Deviation)
-    % =====================================================================
-    subplot(3, 4, 2 + offset); hold on;
-    bp_data_bias = nan(height(T_filt), 4);
-    for p_idx = 1:4
-        i = plot_order(p_idx); t_temp = cond_names_str(i);
-        if t_temp == "Base", idx = (T_filt.temp == t_temp); else, idx = (T_filt.region == target_region) & (T_filt.temp == t_temp); end
-        y_data = T_filt.ortho_bias_pc2(idx); y_data = y_data(~isnan(y_data));
-        if ~isempty(y_data)
-            bp_data_bias(1:length(y_data), p_idx) = y_data(:);
-            scatter(p_idx + (rand(1, length(y_data))-0.5)*0.3, y_data, 20, c_map{i}, 'filled', 'MarkerEdgeColor', 'w', 'LineWidth', 0.5);
-        end
-    end
-    boxplot(bp_data_bias, 'Colors', [0.6 0.6 0.6], 'Symbol', '', 'Widths', 0.5, 'Labels', cellstr(cond_names_str(plot_order)));
-    set(findobj(gca, 'Tag', 'Box'), 'LineWidth', 1.5);
-    yline(0, '--', 'Color', [0.5 0.5 0.5], 'LineWidth', 1.5);
-    title(sprintf('%s: PC2 Bias', target_region)); ylabel('Deviation (mm)');
-    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); ylim(shared_lim_bias);
-
-    % =====================================================================
-    % ROW 2, COL 1: Total Speed
-    % =====================================================================
-    subplot(3, 4, 5 + offset); hold on;
-    for p_idx = 1:4
-        i = plot_order(p_idx); t_temp = cond_names_str(i);
-        if t_temp == "Base", idx = (T_filt.temp == t_temp); else, idx = (T_filt.region == target_region) & (T_filt.temp == t_temp); end
-        if any(idx)
-            dat = T_filt.totalSpd(idx, interst_win);
-            c = mean(dat, 1, 'omitnan'); s = std(dat, 0, 1, 'omitnan') ./ sqrt(sum(idx));
-            t_p = reshape(t_reach(interst_win), 1, []); c_p = reshape(c, 1, []); s_p = reshape(s, 1, []);
-            fill([t_p, fliplr(t_p)], [c_p+s_p, fliplr(c_p-s_p)], c_map{i}, 'FaceAlpha', 0.2, 'EdgeColor', 'none', 'HandleVisibility', 'off');
-            plot(t_p, c_p, 'Color', c_map{i}, 'LineWidth', 2, 'DisplayName', char(t_temp));
-        end
-    end
-    xline(0, '--', 'Color', [0.8 0.8 0.8], 'LineWidth', 1.5, 'HandleVisibility', 'off');
-    title(sprintf('%s: Total Speed', target_region)); ylabel('Speed (mm/s)'); xlabel('Time (s)');
-    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); xlim([start_time, stop_time]);
-
-    % =====================================================================
-    % ROW 2, COL 2: Duration KDE
-    % =====================================================================
-    subplot(3, 4, 6 + offset); hold on;
-    for p_idx = 1:4
-        i = plot_order(p_idx); t_temp = cond_names_str(i);
-        if t_temp == "Base", idx = (T_filt.temp == t_temp); else, idx = (T_filt.region == target_region) & (T_filt.temp == t_temp); end
-        y_data = T_filt.dur_reaches(idx); y_data = y_data(~isnan(y_data));
-        if length(y_data) > 3
-            [f, xi] = ksdensity(y_data, 'Bandwidth', 0.02);
-            patch([xi(1), xi, xi(end)], [0, f, 0], c_map{i}, 'FaceAlpha', 0.15, 'EdgeColor', 'none', 'HandleVisibility', 'off');
-            plot(xi, f, 'Color', c_map{i}, 'LineWidth', 2, 'DisplayName', char(t_temp));
-        end
-    end
-    title(sprintf('%s: Duration Distribution', target_region)); xlabel('Duration (sec)'); ylabel('Density');
-    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); xlim([0.03, 0.3]);
-
-    % =====================================================================
-    % ROW 3, COL 1: Hit Rate
-    % =====================================================================
-    subplot(3, 4, 9 + offset); hold on;
-    n_total_sessions = height(unique(T_filt(:, {'mouse', 'session'})));
-    bp_data_hit = nan(n_total_sessions, 4);
-    for p_idx = 1:4
-        i = plot_order(p_idx); t_temp = cond_names_str(i);
-        if t_temp == "Base", cond_idx = (T_filt.temp == t_temp); else, cond_idx = (T_filt.region == target_region) & (T_filt.temp == t_temp); end
-        u_sess = unique(T_filt(:, {'mouse', 'session'}));
-        for s_idx = 1:height(u_sess)
-            s_mask = cond_idx & (T_filt.mouse == u_sess.mouse(s_idx)) & (T_filt.session == u_sess.session(s_idx)) & ~isnan(T_filt.hit_reaches);
-            if sum(s_mask) > 0, bp_data_hit(s_idx, p_idx) = sum(T_filt.hit_reaches(s_mask) == 1) / sum(s_mask); end
-        end
-        y_data = bp_data_hit(:, p_idx); y_data = y_data(~isnan(y_data));
-        if ~isempty(y_data), scatter(p_idx + (rand(1, length(y_data))-0.5)*0.3, y_data, 30, c_map{i}, 'filled', 'MarkerEdgeColor', 'w'); end
-    end
-    boxplot(bp_data_hit, 'Colors', [0.6 0.6 0.6], 'Symbol', '', 'Widths', 0.5, 'Labels', cellstr(cond_names_str(plot_order)));
-    set(findobj(gca, 'Tag', 'Box'), 'LineWidth', 1.5);
-    title(sprintf('%s: Hit Rate', target_region)); ylabel('Hits / All Reaches');
-    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); ylim([0, 1.05]);
-
-    % =====================================================================
-    % ROW 3, COL 2: Ratio Lifted (USING T_FILT2)
-    % =====================================================================
-    subplot(3, 4, 10 + offset); hold on;
-    bp_data_rat = nan(n_sess_ratio, 4);
-    for p_idx = 1:4
-        i = plot_order(p_idx); t_temp = cond_names_str(i);
-        if t_temp == "Base", cond_idx = (T_filt_ratio.temp == t_temp); else, cond_idx = (T_filt_ratio.region == target_region) & (T_filt_ratio.temp == t_temp); end
-        for s_idx = 1:n_sess_ratio
-            sess_idx = cond_idx & (T_filt_ratio.mouse == unique_sess_ratio.mouse(s_idx)) & (T_filt_ratio.session == unique_sess_ratio.session(s_idx));
-            num_lifted = sum(T_filt_ratio.cat_reaches(sess_idx) == 2);
-            num_resting = sum(T_filt_ratio.cat_reaches(sess_idx) == 1);
-            if num_resting > 0, bp_data_rat(s_idx, p_idx) = num_lifted / (num_resting + num_lifted); end
-        end
-        y_data = bp_data_rat(:, p_idx); y_data = y_data(~isnan(y_data));
-        if ~isempty(y_data), scatter(p_idx + (rand(1, length(y_data))-0.5)*0.3, y_data, 30, c_map{i}, 'filled', 'MarkerEdgeColor', 'w'); end
-    end
-    boxplot(bp_data_rat, 'Colors', [0.6 0.6 0.6], 'Symbol', '', 'Widths', 0.5, 'Labels', cellstr(cond_names_str(plot_order)));
-    set(findobj(gca, 'Tag', 'Box'), 'LineWidth', 1.5);
-    yline(1, 'k:', 'LineWidth', 1, 'HandleVisibility', 'off');
-    title(sprintf('%s: Lifted Ratio', target_region)); ylabel('Lifted / (Lift+Rest)');
-    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); ylim([0, 1.05]);
-
-end
-
-% --- Apply Shared Zoom for PCA ---
-if ~isinf(global_min_pc1)
-    zp = 0.1; rx = global_max_pc1 - global_min_pc1; ry = global_max_pc2 - global_min_pc2;
-    set(ax_pca, 'XLim', [global_min_pc1 - zp*rx, global_max_pc1 + zp*rx], 'YLim', [global_min_pc2 - zp*ry, global_max_pc2 + zp*ry]);
-end
-
-% --- Global Title & Save ---
-custom_title = sprintf('Summary Panel | mouse: %s | %s | %s', mouse_name, reach_str, sess_str);
-sgtitle(custom_title, 'FontSize', 16, 'Interpreter', 'none', 'FontWeight', 'bold');
-saveas(gcf, fullfile(mouse_out_folder, strcat('summary_3x4_panel_', tmp_cat)), 'png');
 
 
-%%
 %% ========================================================================
 % --- SUMMARY FIGURE: MIRRORED 2x6 GRID (BG Left, CB Right) ---
 % =========================================================================
@@ -2034,7 +1813,6 @@ saveas(gcf, fullfile(mouse_out_folder, strcat('summary_3x4_panel_', tmp_cat)), '
 % A. RESTORE T_FILT (Undo any accidental overwrites!)
 idx_keep_orig = ismember(master_table.mouse, mouse_id) & ...
     ismember(master_table.session, sesses) & ...
-    ismember(master_table.hit_reaches, porposeful_cond) & ...
     ismember(master_table.cat_reaches, cats); 
 T_filt = master_table(idx_keep_orig, :);
 % B. Re-attach Orthogonal Bias 
@@ -2077,7 +1855,6 @@ else
 end
 global_min_pc1 = inf; global_max_pc1 = -inf;
 global_min_pc2 = inf; global_max_pc2 = -inf;
-start_time = -.35; stop_time = 0.15;
 interst_win = t_reach >= start_time & t_reach <= stop_time;
 ext_frame = find(t_reach >= 0, 1);
 if isempty(ext_frame), ext_frame = floor(length(t_reach)/2); end
@@ -2208,7 +1985,7 @@ for col_reg = 1:2
     end
     %title(sprintf('%s: Duration', target_region)); 
     xlabel('Duration (sec)'); ylabel('Density');
-    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); xlim([0.03, 0.3]);
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); xlim(custom_lims_dur);
     
     % ---> FIX: FORCE ROW 2 HEIGHT ALIGNMENT <---
     drawnow; 
@@ -2226,3 +2003,443 @@ custom_title = sprintf('Summary Panel | mouse: %s | %s | %s', mouse_name, reach_
 % A newline \n string explicitly pushes the main title up and out of the way
 sgtitle({custom_title, ''}, 'FontSize', 12, 'Interpreter', 'none');
 saveas(gcf, fullfile(mouse_out_folder, strcat('summary', tmp_cat)), 'png');
+
+%%
+close all
+
+% ========================================================================
+% --- SUMMARY FIGURE: FIRST REACH OF TRIAL ONLY (Mirrored 2x6) ---
+% =========================================================================
+
+% -------------------------------------------------------------------------
+% 1. FILTER FOR FIRST REACHES (Regardless of Category)
+% -------------------------------------------------------------------------
+% Find the exact row index of the FIRST reach for every unique trial
+[~, first_reach_idx] = unique(master_table(:, {'mouse', 'session', 'trial_reaches'}), 'stable');
+
+% Create a logical mask of just those first reaches
+is_first_reach = false(height(master_table), 1);
+is_first_reach(first_reach_idx) = true;
+
+% Apply standard filters (Mouse, Session) BUT ignore 'cats'
+idx_keep_first = ismember(master_table.mouse, mouse_id) & ...
+                 ismember(master_table.session, sesses) & ...
+                 is_first_reach;
+
+% Create the new working table
+T_first = master_table(idx_keep_first, :);
+
+%% -------------------------------------------------------------------------
+% 2. RECALCULATE METRICS FOR THIS SPECIFIC SUBSET
+% -------------------------------------------------------------------------
+% A. Run PCA
+X_pca = T_first.posX'; Y_pca = T_first.posY'; Z_pca = T_first.posZ';
+data_3d = [X_pca(:), Y_pca(:), Z_pca(:)];
+[coeff, ~, ~, ~, explained] = pca(data_3d, 'Rows', 'complete');
+data_centered = data_3d - mean(data_3d, 1, 'omitnan');
+pc1_map = reshape(data_centered * coeff(:, 1), size(X_pca));
+pc2_map = reshape(data_centered * coeff(:, 2), size(X_pca));
+
+% B. Calculate Orthogonal Bias
+ortho_bias_pc2 = nan(height(T_first), 1);
+regions = ["BG", "CB"];
+for col = 1:2
+    target_region = regions(col);
+    idx_base = (T_first.temp == "Base");
+    b_x = mean(T_first.posX(idx_base, :), 1, 'omitnan')';
+    b_y = mean(T_first.posY(idx_base, :), 1, 'omitnan')';
+    b_z = mean(T_first.posZ(idx_base, :), 1, 'omitnan')';
+    
+    [coeff_base, ~, ~, ~, ~] = pca([b_x, b_y, b_z], 'Rows', 'complete');
+    
+    idx_region = (T_first.region == target_region) | (T_first.temp == "Base");
+    reach_indices = find(idx_region);
+    for r_idx = 1:length(reach_indices)
+        r = reach_indices(r_idx);
+        delta = [T_first.posX(r, :)' - b_x, T_first.posY(r, :)' - b_y, T_first.posZ(r, :)' - b_z];
+        proj_err = delta * coeff_base;
+        ortho_bias_pc2(r) = mean(proj_err(:, 2), 'omitnan');
+    end
+end
+T_first.ortho_bias_pc2 = ortho_bias_pc2;
+
+% C. Shared Limits and Trackers
+all_v_bias = T_first.ortho_bias_pc2(~isnan(T_first.ortho_bias_pc2));
+if ~isempty(all_v_bias)
+    min_b = prctile(all_v_bias, 1); max_b = prctile(all_v_bias, 99);
+    r_b = max_b - min_b; if r_b == 0, r_b = 1; end
+    shared_lim_bias = [min_b - (0.1 * r_b), max_b + (0.1 * r_b)];
+else
+    shared_lim_bias = [-5, 5];
+end
+
+global_min_pc1 = inf; global_max_pc1 = -inf;
+global_min_pc2 = inf; global_max_pc2 = -inf;
+
+interst_win = t_reach >= start_time & t_reach <= stop_time;
+ext_frame = find(t_reach >= 0, 1);
+if isempty(ext_frame), ext_frame = floor(length(t_reach)/2); end
+
+% -------------------------------------------------------------------------
+% 3. DRAW MIRRORED FIGURE
+% -------------------------------------------------------------------------
+figure('Position', [2000, 100, 1800, 850], 'Color', 'w');
+plot_order = [2, 1, 3, 4]; % Warm, Base, Cool, Cold
+ax_pca = gobjects(1, 2); 
+
+for col_reg = 1:2
+    target_region = regions(col_reg);
+    
+    % ---> MIRRORED SUBPLOT MAPPING <---
+    if col_reg == 1
+        c_map       = bg_colors;
+        ax_pca_idx  = [1, 2];
+        ax_bias_idx = 3;
+        ax_spd_idx  = [7, 8];
+        ax_dur_idx  = 9;
+    else
+        c_map       = cb_colors;
+        ax_pca_idx  = [5, 6];
+        ax_bias_idx = 4;
+        ax_spd_idx  = [11, 12];
+        ax_dur_idx  = 10;
+    end
+    
+    % =====================================================================
+    % ROW 1: PC1 vs PC2 (Width 2)
+    % =====================================================================
+    ax_pca(col_reg) = subplot(2, 6, ax_pca_idx); hold on;
+    n_text_pca = {};
+    for p_idx = 1:4
+        i = plot_order(p_idx); t_temp = cond_names_str(i);
+        if t_temp == "Base", idx = (T_first.temp == t_temp); else, idx = (T_first.region == target_region) & (T_first.temp == t_temp); end
+        if any(idx)
+            m_pc1 = mean(pc1_map(:, idx), 2, 'omitnan');
+            m_pc2 = mean(pc2_map(:, idx), 2, 'omitnan');
+            sem_pc2 = std(pc2_map(:, idx), 0, 2, 'omitnan') ./ sqrt(sum(~isnan(pc2_map(:, idx)), 2));
+            
+            val = ~isnan(m_pc1) & ~isnan(m_pc2) & ~isnan(sem_pc2);
+            v_1 = m_pc1(val); v_2 = m_pc2(val); v_s = sem_pc2(val);
+            
+            if ~isempty(v_1)
+                patch([v_1; flipud(v_1)], [v_2 + v_s; flipud(v_2 - v_s)], c_map{i}, 'FaceAlpha', 0.2, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+                plot(v_1, v_2, 'Color', c_map{i}, 'LineWidth', 2.5, 'DisplayName', char(t_temp));
+                if length(m_pc1) >= ext_frame && val(ext_frame)
+                    plot(m_pc1(ext_frame), m_pc2(ext_frame), 'o', 'MarkerSize', 8, 'MarkerEdgeColor', 'k', 'MarkerFaceColor', c_map{i}, 'HandleVisibility', 'off');
+                end
+                global_min_pc1 = min(global_min_pc1, min(v_1)); global_max_pc1 = max(global_max_pc1, max(v_1));
+                global_min_pc2 = min(global_min_pc2, min(v_2)); global_max_pc2 = max(global_max_pc2, max(v_2));
+            end
+            n_text_pca{end+1} = sprintf('%s: n=%d', t_temp, sum(idx));
+        end
+    end
+    title(sprintf('%s: PC1 vs PC2', target_region));
+    xlabel(sprintf('PC1 (%.1f%%)', explained(1))); ylabel(sprintf('PC2 (%.1f%%)', explained(2)));
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off');
+    
+    if col_reg == 1
+        text(0.02, 0.05, n_text_pca, 'Units', 'normalized', 'FontSize', 9, 'VerticalAlignment', 'bottom', 'HorizontalAlignment', 'left');
+    else
+        text(0.98, 0.05, n_text_pca, 'Units', 'normalized', 'FontSize', 9, 'VerticalAlignment', 'bottom', 'HorizontalAlignment', 'right');
+    end
+
+    % =====================================================================
+    % ROW 1: PC2 Bias (Width 1)
+    % =====================================================================
+    ax_bias = subplot(2, 6, ax_bias_idx); hold on;
+    bp_data_bias = nan(height(T_first), 4);
+    for p_idx = 1:4
+        i = plot_order(p_idx); t_temp = cond_names_str(i);
+        if t_temp == "Base", idx = (T_first.temp == t_temp); else, idx = (T_first.region == target_region) & (T_first.temp == t_temp); end
+        y_data = T_first.ortho_bias_pc2(idx); y_data = y_data(~isnan(y_data));
+        if ~isempty(y_data)
+            bp_data_bias(1:length(y_data), p_idx) = y_data(:);
+            scatter(p_idx + (rand(1, length(y_data))-0.5)*0.3, y_data, 20, c_map{i}, 'filled', 'MarkerEdgeColor', 'w', 'LineWidth', 0.5);
+        end
+    end
+    boxplot(bp_data_bias, 'Colors', [0.6 0.6 0.6], 'Symbol', '', 'Widths', 0.5, 'Labels', cellstr(cond_names_str(plot_order)));
+    set(findobj(gca, 'Tag', 'Box'), 'LineWidth', 1.5);
+    yline(0, '--', 'Color', [0.5 0.5 0.5], 'LineWidth', 1.5);
+    ylabel('Mean deviation on PC2 (mm)');
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); ylim(shared_lim_bias);
+    
+    % ---> FIX: FORCE ROW 1 HEIGHT ALIGNMENT <---
+    drawnow; 
+    pos_pca_r1 = get(ax_pca(col_reg), 'Position');
+    pos_bias   = get(ax_bias, 'Position');
+    set(ax_bias, 'Position', [pos_bias(1), pos_pca_r1(2), pos_bias(3), pos_pca_r1(4)]);
+
+    % =====================================================================
+    % ROW 2: Total Speed (Width 2)
+    % =====================================================================
+    ax_spd = subplot(2, 6, ax_spd_idx); hold on;
+    for p_idx = 1:4
+        i = plot_order(p_idx); t_temp = cond_names_str(i);
+        if t_temp == "Base", idx = (T_first.temp == t_temp); else, idx = (T_first.region == target_region) & (T_first.temp == t_temp); end
+        if any(idx)
+            dat = T_first.totalSpd(idx, interst_win);
+            c = mean(dat, 1, 'omitnan'); s = std(dat, 0, 1, 'omitnan') ./ sqrt(sum(idx));
+            t_p = reshape(t_reach(interst_win), 1, []); c_p = reshape(c, 1, []); s_p = reshape(s, 1, []);
+            fill([t_p, fliplr(t_p)], [c_p+s_p, fliplr(c_p-s_p)], c_map{i}, 'FaceAlpha', 0.2, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+            plot(t_p, c_p, 'Color', c_map{i}, 'LineWidth', 2, 'DisplayName', char(t_temp));
+        end
+    end
+    xline(0, '--', 'Color', [0.8 0.8 0.8], 'LineWidth', 1.5, 'HandleVisibility', 'off');
+    title(sprintf('%s: Total Speed', target_region)); ylabel('Speed (mm/s)'); xlabel('Time (s)');
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); xlim([start_time, stop_time]);
+
+    % =====================================================================
+    % ROW 2: Duration KDE (Width 1)
+    % =====================================================================
+    ax_dur = subplot(2, 6, ax_dur_idx); hold on;
+    for p_idx = 1:4
+        i = plot_order(p_idx); t_temp = cond_names_str(i);
+        if t_temp == "Base", idx = (T_first.temp == t_temp); else, idx = (T_first.region == target_region) & (T_first.temp == t_temp); end
+        y_data = T_first.dur_reaches(idx); y_data = y_data(~isnan(y_data));
+        if length(y_data) > 3
+            [f, xi] = ksdensity(y_data, 'Bandwidth', 0.02);
+            patch([xi(1), xi, xi(end)], [0, f, 0], c_map{i}, 'FaceAlpha', 0.15, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+            plot(xi, f, 'Color', c_map{i}, 'LineWidth', 2, 'DisplayName', char(t_temp));
+            
+            % PLOT MEDIAN LINE 
+            med_val = median(y_data);
+            xline(med_val, '--', 'Color', c_map{i}, 'LineWidth', 1.5, 'HandleVisibility', 'off');
+        end
+    end
+    xlabel('Duration (sec)'); ylabel('Density');
+    set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); xlim(custom_lims_dur);
+    
+    % ---> FIX: FORCE ROW 2 HEIGHT ALIGNMENT <---
+    drawnow; 
+    pos_spd_r2 = get(ax_spd, 'Position');
+    pos_dur    = get(ax_dur, 'Position');
+    set(ax_dur, 'Position', [pos_dur(1), pos_spd_r2(2), pos_dur(3), pos_spd_r2(4)]);
+end
+
+% --- Apply Shared Zoom for PCA ---
+if ~isinf(global_min_pc1)
+    zp = 0.1; rx = global_max_pc1 - global_min_pc1; ry = global_max_pc2 - global_min_pc2;
+    set(ax_pca, 'XLim', [global_min_pc1 - zp*rx, global_max_pc1 + zp*rx], 'YLim', [global_min_pc2 - zp*ry, global_max_pc2 + zp*ry]);
+end
+
+% --- Global Title & Save ---
+custom_title = sprintf('FIRST REACHES ONLY Summary | mouse: %s | %s', mouse_name, sess_str);
+sgtitle({custom_title, ''}, 'FontSize', 12, 'Interpreter', 'none');
+saveas(gcf, fullfile(mouse_out_folder, strcat('summary_FIRST_REACH_', tmp_cat)), 'png');
+
+%% ========================================================================
+% --- ADAPTATION FIGURE: MIRRORED 3x4 GRID (Early vs Late Reaches) ---
+% =========================================================================
+% Layout (Rows): Warm (Top), Cool (Middle), Cold (Bottom)
+% Layout (Cols): PC Over Time BG | Duration BG || Duration CB | PC Over Time CB
+
+% ---> EASY CONFIG VARIABLES <---
+n_reach_adapt = 5; % Number of reaches to define the "Early" and "Late" windows
+pc_to_plot    = 1; % Set to 1 to plot PC1 over time, or 2 to plot PC2 over time
+
+% -------------------------------------------------------------------------
+% 1. SETUP SHARED VARIABLES & RECALCULATE PCA
+% -------------------------------------------------------------------------
+target_temps = ["Warm", "Cool", "Cold"];
+temp_c_idxs  = [2, 3, 4]; % Corresponding indices in cond_names_str and colors
+regions      = ["BG", "CB"];
+
+unique_sess = unique(T_filt(:, {'mouse', 'session'}));
+
+start_time = -.35; stop_time = 0.15;
+interst_win = t_reach >= start_time & t_reach <= stop_time;
+
+% ---> FIX: Recalculate PCA for T_filt so sizes perfectly match <---
+X_pca = T_filt.posX'; Y_pca = T_filt.posY'; Z_pca = T_filt.posZ';
+data_3d = [X_pca(:), Y_pca(:), Z_pca(:)];
+[coeff, ~, ~, ~, explained] = pca(data_3d, 'Rows', 'complete');
+data_centered = data_3d - mean(data_3d, 1, 'omitnan');
+pc1_map = reshape(data_centered * coeff(:, 1), size(X_pca));
+pc2_map = reshape(data_centered * coeff(:, 2), size(X_pca));
+
+% Create Figure
+figure('Position', [2000, 50, 1600, 1000], 'Color', 'w');
+
+% -------------------------------------------------------------------------
+% 2. DRAW MIRRORED 3x4 GRID
+% -------------------------------------------------------------------------
+for r = 1:3
+    t_name = target_temps(r);
+    t_idx  = temp_c_idxs(r);
+    
+    for col_reg = 1:2
+        target_region = regions(col_reg);
+        if col_reg == 1, c_map = bg_colors; else, c_map = cb_colors; end
+        
+        % --- Initialize Mask Tracking for this Loop ---
+        idx_early_temp = false(height(T_filt), 1);
+        idx_late_temp  = false(height(T_filt), 1);
+        idx_early_base = false(height(T_filt), 1);
+        idx_late_base  = false(height(T_filt), 1);
+        
+        for s = 1:height(unique_sess)
+            m_s_mask = (T_filt.mouse == unique_sess.mouse(s)) & (T_filt.session == unique_sess.session(s));
+            
+            % --- 1. Identify Target Temp Reaches ---
+            temp_mask = m_s_mask & (T_filt.region == target_region) & (T_filt.temp == t_name);
+            temp_idx = find(temp_mask);
+            
+            if ~isempty(temp_idx)
+                % Filter Early and Late for Temp
+                if length(temp_idx) >= n_reach_adapt
+                    idx_early_temp(temp_idx(1:n_reach_adapt)) = true;
+                    idx_late_temp(temp_idx(end-(n_reach_adapt-1):end)) = true;
+                else
+                    idx_early_temp(temp_idx) = true;
+                    idx_late_temp(temp_idx) = true;
+                end
+                
+                % --- 2. Identify SPECIFIC Washout Base Reaches ---
+                % Find the base reaches strictly occurring AFTER this temp block
+                last_temp_idx = max(temp_idx);
+                base_candidates = find(m_s_mask & (T_filt.temp == "Base") & ((1:height(T_filt))' > last_temp_idx));
+                
+                % Block it so it doesn't accidentally grab Base reaches from a different subsequent manipulation
+                next_non_base = find(m_s_mask & (T_filt.temp ~= "Base") & ((1:height(T_filt))' > last_temp_idx), 1, 'first');
+                
+                if ~isempty(next_non_base)
+                    base_idx = base_candidates(base_candidates < next_non_base);
+                else
+                    base_idx = base_candidates;
+                end
+                
+                % Filter Early and Late for Washout
+                if ~isempty(base_idx)
+                    if length(base_idx) >= n_reach_adapt
+                        idx_early_base(base_idx(1:n_reach_adapt)) = true;
+                        idx_late_base(base_idx(end-(n_reach_adapt-1):end)) = true;
+                    else
+                        idx_early_base(base_idx) = true;
+                        idx_late_base(base_idx) = true;
+                    end
+                end
+            end
+        end
+        
+        % --- Calculate Total 'N' for the Legends ---
+        n_e_temp = sum(idx_early_temp);
+        n_l_temp = sum(idx_late_temp);
+        n_e_base = sum(idx_early_base);
+        n_l_base = sum(idx_late_base);
+
+        % State plotting mappings (Chronological Order)
+        states = {
+            sprintf('Early %s (n=%d)', t_name, n_e_temp), ...
+            sprintf('Late %s (n=%d)', t_name, n_l_temp), ...
+            sprintf('Early Washout (n=%d)', n_e_base), ...
+            sprintf('Late Washout (n=%d)', n_l_base)
+        };
+        
+        state_masks  = {idx_early_temp, idx_late_temp, idx_early_base, idx_late_base};
+        state_colors = {c_map{t_idx}, c_map{t_idx}, c_map{1}, c_map{1}};
+        
+        % Clean, thinner lines for PC
+        state_styles = {'-', '--', '-', '--'}; 
+        state_widths = [2, 2, 2, 2]; 
+        
+        % ---> MIRRORED Layout Column Indexing <---
+        if col_reg == 1
+            % BG: PC on far left (Col 1), Duration in middle-left (Col 2)
+            ax_pca_col = 1;
+            ax_dur_col = 2;
+        else
+            % CB: Duration in middle-right (Col 3), PC on far right (Col 4)
+            ax_dur_col = 3;
+            ax_pca_col = 4;
+        end
+        
+        % =================================================================
+        % PC OVER TIME PLOT
+        % =================================================================
+        subplot(3, 4, (r-1)*4 + ax_pca_col); hold on;
+        for st = 1:4
+            mask = state_masks{st};
+            if any(mask)
+                % Select PC1 or PC2
+                if pc_to_plot == 1
+                    m_pc = mean(pc1_map(:, mask), 2, 'omitnan');
+                else
+                    m_pc = mean(pc2_map(:, mask), 2, 'omitnan');
+                end
+                
+                % Extract the specific time window
+                c_p = reshape(m_pc(interst_win), 1, []);
+                t_p = reshape(t_reach(interst_win), 1, []);
+                
+                plot(t_p, c_p, 'Color', state_colors{st}, 'LineStyle', state_styles{st}, ...
+                    'LineWidth', state_widths(st), 'DisplayName', states{st});
+            end
+        end
+        
+        xline(0, '--', 'Color', [0.8 0.8 0.8], 'LineWidth', 1.5, 'HandleVisibility', 'off');
+        xlabel('Time (s)'); 
+        
+        % Keep row condition labels (Warm/Cool/Cold) on the far left ONLY
+        if col_reg == 1
+            ylabel(sprintf('%s\nPC%d (%.1f%%)', upper(t_name), pc_to_plot, explained(pc_to_plot)), 'FontWeight', 'bold');
+        else
+            ylabel(sprintf('PC%d (%.1f%%)', pc_to_plot, explained(pc_to_plot)));
+        end
+        
+        if r == 1, title(sprintf('%s: PC%d Over Time', target_region, pc_to_plot)); end
+        
+        set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); xlim([start_time, stop_time]);
+        legend('Location', 'best', 'Box', 'off', 'FontSize', 8);
+
+        % =================================================================
+        % DURATION BOXPLOT
+        % =================================================================
+        subplot(3, 4, (r-1)*4 + ax_dur_col); hold on;
+        bp_data_dur = nan(height(T_filt), 4); % Safe preallocation
+        
+        for st = 1:4
+            mask = state_masks{st};
+            if any(mask)
+                % Extract Durations
+                y_data = T_filt.dur_reaches(mask);
+                y_data = y_data(~isnan(y_data));
+                
+                if ~isempty(y_data)
+                    bp_data_dur(1:length(y_data), st) = y_data(:);
+                    
+                    % Add Scatter Overlay
+                    x_jittered = st + (rand(1, length(y_data)) - 0.5) * 0.3;
+                    scatter(x_jittered, y_data, 30, state_colors{st}, 'filled', ...
+                        'MarkerEdgeColor', 'w', 'LineWidth', 0.5, 'HandleVisibility', 'off');
+                end
+            end
+        end
+        
+        % Clean simple labels 
+        x_labels = {'Early', 'Late', 'Early', 'Late'};
+        boxplot(bp_data_dur, 'Colors', [0.6 0.6 0.6], 'Symbol', '', ...
+                'Widths', 0.5, 'Labels', x_labels);
+                
+        set(findobj(gca, 'Tag', 'Box'), 'LineWidth', 1.5);
+        
+        ylabel('Duration (sec)');
+        if r == 1, title(sprintf('%s: Reach Duration', target_region)); end
+        
+        set(gca, 'TickDir', 'out', 'LineWidth', 1.5, 'box', 'off'); 
+        ylim([0.03, 0.3]); % Match your standard duration limit range
+        
+    end
+end
+
+% --- Global Title & Save ---
+custom_title = sprintf('Adaptation Panel (First & Last %d Reaches) | mouse: %s | %s', n_reach_adapt, mouse_name, sess_str);
+sgtitle({custom_title, ''}, 'FontSize', 12, 'Interpreter', 'none');
+
+% Name the file dynamically based on which PC was plotted
+saveas(gcf, fullfile(mouse_out_folder, sprintf('adaptation_panel_mirrored_PC%d_%s', pc_to_plot, tmp_cat)), 'png');
+
+
+%%
+disp('end, go save a gif')
+close all
+
